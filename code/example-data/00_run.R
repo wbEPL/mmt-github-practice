@@ -1,0 +1,383 @@
+## ---------------------------------------------------------------------------
+## 00_run.R -- entry point for the synthetic "Republic of Examplandia" survey.
+##
+## Builds a fake-but-realistic household budget survey (EXC-HBS-2024) as four
+## linked datasets, writes them as Stata .dta + .csv, draws seven figures and
+## writes a deposit README with a full data dictionary.
+##
+## Run from the repository root:
+##     Rscript code/example-data/00_run.R
+##
+## Everything lands in  example-data-out/EXAMPLE-COUNTRY/  which is gitignored.
+## The data is SYNTHETIC. It is not, and must never be presented as, real
+## national statistics.
+## ---------------------------------------------------------------------------
+
+t_start <- Sys.time()
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(ggplot2)
+  library(haven)
+  library(data.table)
+})
+
+options(scipen = 999, dplyr.summarise.inform = FALSE)
+
+## --- paths -----------------------------------------------------------------
+
+if (!exists("proj_root")) proj_root <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+
+script_path <- local({
+  a <- commandArgs(trailingOnly = FALSE)
+  f <- sub("^--file=", "", a[grepl("^--file=", a)])
+  if (length(f)) normalizePath(f, winslash = "/", mustWork = FALSE) else NA_character_
+})
+
+if (!dir.exists(file.path(proj_root, "code", "example-data")) && !is.na(script_path)) {
+  cand <- dirname(dirname(dirname(script_path)))
+  if (dir.exists(file.path(cand, "code", "example-data"))) proj_root <- cand
+}
+
+code_dir <- file.path(proj_root, "code", "example-data")
+if (!exists("out_dir")) out_dir <- file.path(proj_root, "example-data-out", "EXAMPLE-COUNTRY")
+fig_dir <- file.path(out_dir, "figures")
+
+dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
+
+## --- fixed facts about the fictional survey --------------------------------
+
+SEED       <- 20260806L
+SURVEY_ID  <- "EXC-HBS-2024"
+COUNTRY    <- "Republic of Examplandia"
+COUNTRY_CD <- "EXC"
+CURRENCY   <- "EXS"
+N_HH       <- 10000L
+POP_HH     <- 4.2e6      # households the sample is grossed up to
+BBOX       <- list(lon = c(20.0, 28.0), lat = c(4.0, 12.0))
+DISCLAIMER <- paste0("Synthetic data - ", COUNTRY, ", ", SURVEY_ID, ". Not real statistics.")
+
+## --- small helpers ---------------------------------------------------------
+
+clamp <- function(x, lo, hi) pmin(pmax(x, lo), hi)
+
+## Weighted Gini coefficient (trapezoidal area under the Lorenz curve).
+gini_w <- function(x, w = rep(1, length(x))) {
+  keep <- is.finite(x) & is.finite(w) & w > 0
+  x <- x[keep]; w <- w[keep]
+  o <- order(x); x <- x[o]; w <- w[o]
+  p  <- cumsum(w) / sum(w)
+  cw <- cumsum(w * x) / sum(w * x)
+  1 - sum((p - c(0, head(p, -1))) * (cw + c(0, head(cw, -1))))
+}
+
+## Weighted Lorenz curve as a two-column data frame.
+lorenz_w <- function(x, w = rep(1, length(x))) {
+  keep <- is.finite(x) & is.finite(w) & w > 0
+  x <- x[keep]; w <- w[keep]
+  o <- order(x); x <- x[o]; w <- w[o]
+  data.frame(p = c(0, cumsum(w) / sum(w)), L = c(0, cumsum(w * x) / sum(w * x)))
+}
+
+## Weighted quantiles / weighted cut into n groups of equal population.
+wtd_quantile <- function(x, w, probs) {
+  o <- order(x); x <- x[o]; w <- w[o]
+  cw <- (cumsum(w) - 0.5 * w) / sum(w)
+  approx(cw, x, xout = probs, rule = 2)$y
+}
+wtd_ntile <- function(x, w, n) {
+  cuts <- wtd_quantile(x, w, seq_len(n - 1) / n)
+  findInterval(x, cuts) + 1L
+}
+
+## Dirichlet draw: alpha is a matrix, one row per draw.
+rdirichlet <- function(alpha) {
+  g <- matrix(rgamma(length(alpha), shape = pmax(alpha, 1e-6)), nrow = nrow(alpha))
+  g / rowSums(g)
+}
+
+## haven labelling shorthands.
+labi <- function(x, label, labels = NULL) {
+  x <- as.integer(x)
+  if (is.null(labels)) return(haven::labelled(x, label = label))
+  haven::labelled(x, labels = stats::setNames(as.integer(labels), names(labels)), label = label)
+}
+labd <- function(x, label) haven::labelled(as.numeric(x), label = label)
+
+## Number formatting for the README.
+f <- function(x, d = 2) formatC(x, format = "f", digits = d, big.mark = "")
+fk <- function(x, d = 0) formatC(x, format = "f", digits = d, big.mark = ",")
+pc <- function(x, d = 1) paste0(formatC(100 * x, format = "f", digits = d), " percent")
+
+## --- build -----------------------------------------------------------------
+
+set.seed(SEED)
+
+message("== ", COUNTRY, " / ", SURVEY_ID, " ==")
+message("Output folder: ", out_dir)
+
+source(file.path(code_dir, "01_generate.R"))
+source(file.path(code_dir, "02_figures.R"))
+
+## --- deposit README --------------------------------------------------------
+
+readme_lines <- c(
+  paste0("# 2026-08-06 - EXAMPLE-COUNTRY (synthetic teaching data)"),
+  "",
+  "**Person:** Eduard Bukin <ebukin@worldbank.org>",
+  "",
+  paste0("**Data:** ", SURVEY_ID, ", synthetic household budget survey, ",
+         fk(ach$n_hh), " households + ", fk(ach$n_ind), " individuals + ",
+         "consumption goods + labour earnings"),
+  "",
+  "**Source:** generated by `generate_example_data.R` (R 4.5, seed 20260806) - no real microdata was used at any point",
+  "",
+  "**Vintage:** generator version 1.0, generated 2026-08-06",
+  "",
+  "**Access:** unrestricted - the data is synthetic and contains no real people",
+  "",
+  "**Restrictions:** none, but it must never be cited or reported as real statistics",
+  "",
+  "**State:** generated, never derived from real microdata",
+  "",
+  paste0("**Contents:** 4 datasets in Stata and csv format, 7 figures, 1 generator script"),
+  "",
+  "**Context:** teaching and testing material for the MML Stata pipeline, so that people learning the pipeline have something realistic to practise on.",
+  "",
+  "**Known issues and limitations:**",
+  "",
+  "- The data is entirely invented: the country, the regions, the coordinates and the currency do not exist.",
+  "- Deliberate imperfections are built in so that exercises have something to clean, listed under \"Deliberate imperfections\" below.",
+  "- Relationships between variables are the ones the generator was told to impose, so any \"finding\" recovered from this data is a property of the generator and not evidence about the world.",
+  "- Storage types are written by `haven` and are wider than they need to be; running `compress` in Stata gives the byte and int types listed in the dictionary.",
+  "",
+  "**Notes:** re-running the generator with the same seed reproduces every value in every file exactly; the `.dta` files carry a creation timestamp in their header, so only the `.csv` files are byte-for-byte identical between runs.",
+  "",
+  "---",
+  "",
+  "## The country and the survey",
+  "",
+  paste0("The ", COUNTRY, " (country code ", COUNTRY_CD, ") is a fictional lower-middle-income country of about ",
+         f(ach$pop_people / 1e6, 1), " million people living in ", f(ach$pop_hh / 1e6, 1), " million households."),
+  "It has five regions - Northern, Central, Eastern, Western and Capital District - each split into an urban and a rural stratum, giving ten strata in total.",
+  paste0("The Household Budget Survey ", SURVEY_ID, " was fielded from January to December 2024 on a two-stage cluster design: primary sampling units are drawn within each stratum, and about twelve households are interviewed in each unit."),
+  paste0("The realised sample is ", fk(ach$n_hh), " households and ", fk(ach$n_ind), " individuals, spread over ", fk(ach$n_psu), " primary sampling units."),
+  "Urban areas are deliberately oversampled, so unweighted and weighted results differ and the design weights actually matter.",
+  paste0("All money values are in Examplandian shilling (", CURRENCY, "): consumption is annual, labour earnings are monthly."),
+  "The coordinates in the household file are invented and fall inside an arbitrary box that corresponds to no real place on earth.",
+  "",
+  "## Files",
+  "",
+  "| File | Rows | Unit of observation | Key |",
+  "| --- | --- | --- | --- |",
+  paste0("| `exc_hbs2024_household.dta` | ", fk(ach$n_hh), " | household | `hhid` |"),
+  paste0("| `exc_hbs2024_individual.dta` | ", fk(ach$n_ind), " | person | `hhid` `pid` |"),
+  paste0("| `exc_hbs2024_consumption.dta` | ", fk(ach$n_cons), " | household x consumption item | `hhid` `citem` |"),
+  paste0("| `exc_hbs2024_income.dta` | ", fk(ach$n_inc), " | employed person aged 15-64 | `hhid` `pid` |"),
+  "",
+  "Every file is also provided as `.csv` with the same rows and columns.",
+  "The csv files hold the numeric codes, not the labels: the meaning of each code is in the dictionary below.",
+  "",
+  "The four files link on `hhid`, and the person files also on `pid`.",
+  "Every row of the individual, consumption and income files matches a household.",
+  "The income file is a strict subset of the individual file: it holds only the people who reported working.",
+  "",
+  "## Data dictionary",
+  "",
+  "### `exc_hbs2024_household.dta`",
+  "",
+  "| Variable | Type | Unit or codes | Missing |",
+  "| --- | --- | --- | --- |",
+  "| `hhid` | int | household identifier, 1-10000, unique | none |",
+  "| `region` | byte | 1 Northern, 2 Central, 3 Eastern, 4 Western, 5 Capital District | none |",
+  "| `urban` | byte | 0 rural, 1 urban | none |",
+  "| `stratum` | byte | 1-10, region x urban, labelled \"Northern rural\" and so on | none |",
+  "| `psu` | int | primary sampling unit, about 12 households each | none |",
+  "| `hhsize` | byte | number of household members, 1-14 | none |",
+  "| `hhweight` | double | design weight, households represented by this household | none |",
+  "| `lat` | double | latitude, decimal degrees, 5 decimals, invented | none |",
+  "| `lon` | double | longitude, decimal degrees, 5 decimals, invented | none |",
+  "| `interview_month` | byte | 1-12, labelled January to December | none |",
+  "",
+  "### `exc_hbs2024_individual.dta`",
+  "",
+  "| Variable | Type | Unit or codes | Missing |",
+  "| --- | --- | --- | --- |",
+  "| `hhid` | int | household identifier, links to the household file | none |",
+  "| `pid` | byte | person number within the household, 1 to `hhsize` | none |",
+  "| `age` | byte | completed years, 0-98 | none |",
+  "| `male` | byte | 0 female, 1 male | none |",
+  "| `relation` | byte | 1 head, 2 spouse, 3 child, 4 other relative, 5 non-relative | none |",
+  "| `head` | byte | 0 no, 1 yes - exactly one per household | none |",
+  "| `educ` | byte | 0 none, 1 primary, 2 secondary, 3 tertiary | children under 6 and about 2 percent item nonresponse |",
+  "| `educ_years` | byte | completed years of schooling, 0-17 | same rows as `educ` |",
+  "| `marital` | byte | 1 single, 2 married, 3 widowed, 4 divorced | everyone under 15 |",
+  "| `attending_school` | byte | 0 no, 1 yes | everyone outside ages 5-24 |",
+  "",
+  "### `exc_hbs2024_consumption.dta`",
+  "",
+  "| Variable | Type | Unit or codes | Missing |",
+  "| --- | --- | --- | --- |",
+  "| `hhid` | int | household identifier, links to the household file | none |",
+  "| `citem` | byte | 1 Cereals and staples, 2 Meat, fish and dairy, 3 Fruit and vegetables, 4 Clothing, footwear and personal items, 5 Transport, health and education, 6 Rent (actual or imputed) and utilities | none |",
+  "| `cgroup` | byte | 1 food (items 1-3), 2 non-food (items 4-5), 3 housing (item 6) | none |",
+  paste0("| `value` | double | annual spending on the item, ", CURRENCY, " | none, but ", ach$n_zero_cons, " rows are a deliberate zero |"),
+  "",
+  "Each household has exactly six rows, one per item, so the file is a balanced long panel of households by goods.",
+  "Summing `value` within `hhid` gives total annual household consumption.",
+  "",
+  "### `exc_hbs2024_income.dta`",
+  "",
+  "| Variable | Type | Unit or codes | Missing |",
+  "| --- | --- | --- | --- |",
+  "| `hhid` | int | household identifier, links to the household file | none |",
+  "| `pid` | byte | person number, links to the individual file | none |",
+  "| `industry` | byte | 1 Agriculture, 2 Manufacturing, 3 Services | none |",
+  "| `formal` | byte | 0 informal, 1 formal | none |",
+  paste0("| `income_job1` | double | monthly earnings in the main job, ", CURRENCY, " | none |"),
+  "| `hours_job1` | double | usual hours worked per week in the main job | none |",
+  paste0("| `income_job2` | double | monthly earnings in the second job, ", CURRENCY, " | missing for the ", pc(1 - ach$share_job2, 0), " with only one job |"),
+  "| `hours_job2` | double | usual hours worked per week in the second job | same rows as `income_job2` |",
+  "",
+  "## How the data was built",
+  "",
+  "The four files are not drawn independently.",
+  "Each household is first given one hidden \"permanent income\" number, and everything else hangs off it, which is what makes the files agree with each other.",
+  "Richer households consume more, are better educated, work in services rather than agriculture, and are more likely to live in cities.",
+  "",
+  "**Sampling and geography.**",
+  "Households are allocated to the ten region-by-urban strata, then grouped into primary sampling units of about twelve households.",
+  "Each unit sits at one point on the map: urban units cluster tightly on one of a handful of invented city points per region, rural units scatter widely around the regional centre, and households jitter slightly around their own unit.",
+  "Mapped, the sample therefore looks like a real cluster sample rather than a uniform cloud.",
+  "The month of interview is assigned to the sampling unit, not the household, because fieldwork teams move cluster by cluster.",
+  "",
+  "**Weights.**",
+  "Design weights are constant within a stratum apart from a small non-response adjustment, and urban strata are oversampled, so urban households carry smaller weights.",
+  paste0("The weights sum to ", fk(ach$pop_hh), " households, about ", f(ach$pop_people / 1e6, 1), " million people."),
+  paste0("This matters for teaching: the urban share is ", pc(ach$urban_sample, 0), " in the raw sample but ", pc(ach$urban_weighted, 0), " once weighted."),
+  "",
+  "**Demography.**",
+  "Household size is drawn larger in rural areas and smaller in cities, then each household is filled with a head, usually a spouse, children and occasionally another relative.",
+  "Spouses are within eight years of the head, and children are between eighteen and forty years younger, which produces a young age pyramid.",
+  "",
+  "**Education.**",
+  "Attainment is an ordered outcome driven by birth cohort, urban residence, sex and the household's hidden income, so younger, urban and richer people have more schooling.",
+  "Nobody is given more schooling than their age allows, and attainment is converted into years of schooling for the earnings step.",
+  "",
+  "**Work and earnings.**",
+  "About eighty-five percent of men and fifty-five percent of women aged 15 to 64 work, less if they are still in school.",
+  "Industry depends on where people live and how educated they are: agriculture is rural and low-education, services urban and educated.",
+  "Monthly earnings follow a standard Mincer equation - a return of about nine percent per year of schooling, a hump-shaped experience profile, a premium for men, for formal jobs, for cities and for services, plus a large random term.",
+  "Because schooling also travels with living in a city, holding a formal job and working in services, a plain Mincer regression on this data returns a number well above nine percent: the omitted-variable bias is real and deliberate, and it disappears once those controls are added.",
+  "The result is the familiar right-skewed earnings distribution.",
+  "About one earner in six has a second job, worth twenty to forty percent of the main one, more often in agriculture and in rural areas.",
+  "",
+  "**Consumption.**",
+  "Total household consumption is a smoothed version of hidden income - consumption varies less than income, as it does in real data - adjusted for economies of scale, so a household of six does not spend six times what one person spends.",
+  "Spending is then split across the six goods by Engel's law: the food share falls as households get richer, the housing share rises, and random noise is added on top so budget shares are not a deterministic function of income.",
+  "",
+  "**Deliberate imperfections.**",
+  "The data is not clean, on purpose:",
+  "",
+  paste0("- education is missing for about two percent of people aged 6 and over, on top of the structural missingness for young children (", fk(ach$n_educ_miss), " rows in total have missing education);"),
+  paste0("- ", ach$n_zero_cons, " consumption items are recorded as exactly zero;"),
+  paste0("- ", ach$n_outliers, " earners are high-but-plausible outliers;"),
+  "- two pairs of households are identical on every variable except the identifier, so they look like duplicates but are not.",
+  "",
+  "## Statistics the data actually produces",
+  "",
+  "Use these to check your own code: if your numbers match, you have read and weighted the data correctly.",
+  "",
+  "| Statistic | Value |",
+  "| --- | --- |",
+  paste0("| Households / individuals | ", fk(ach$n_hh), " / ", fk(ach$n_ind), " |"),
+  paste0("| Population represented | ", fk(ach$pop_hh), " households, ", fk(ach$pop_people), " people |"),
+  paste0("| Gini, per capita consumption, weighted | ", f(ach$gini_pc_w, 3), " |"),
+  paste0("| Gini, per capita consumption, unweighted | ", f(ach$gini_pc_unw, 3), " |"),
+  paste0("| Gini, monthly earnings, weighted | ", f(ach$gini_earn, 3), " |"),
+  paste0("| Food share, poorest decile | ", f(ach$food_d1, 3), " |"),
+  paste0("| Food share, richest decile | ", f(ach$food_d10, 3), " |"),
+  paste0("| Earnings gap, women against men, raw | ", pc(ach$gap_raw, 0), " lower |"),
+  paste0("| Earnings gap, women against men, same schooling and experience | ", pc(ach$gap_adj, 0), " lower |"),
+  paste0("| Return to a year of schooling, plain Mincer regression | ", pc(ach$return_educ_naive, 1), " |"),
+  paste0("| Return to a year of schooling, also controlling for industry, formality and urban | ", pc(ach$return_educ, 1), " |"),
+  paste0("| Labour force participation, men 15-64 | ", pc(ach$lfp_m, 0), " |"),
+  paste0("| Labour force participation, women 15-64 | ", pc(ach$lfp_f, 0), " |"),
+  paste0("| Agriculture share of employment | ", pc(ach$agri_share, 0), " |"),
+  paste0("| Population under 15 | ", pc(ach$under15, 0), " |"),
+  paste0("| Mean household size, rural / urban | ", f(ach$hhsize_rural, 1), " / ", f(ach$hhsize_urban, 1), " |"),
+  paste0("| Urban share, sample / weighted | ", pc(ach$urban_sample, 0), " / ", pc(ach$urban_weighted, 0), " |"),
+  paste0("| Median annual per capita consumption | ", fk(ach$median_pc), " ", CURRENCY, " |"),
+  paste0("| Median monthly earnings, main job | ", fk(ach$median_earn), " ", CURRENCY, " |"),
+  "",
+  "The food share falls across consumption deciles as follows:",
+  "",
+  paste0("| Decile | ", paste(1:10, collapse = " | "), " |"),
+  paste0("| --- |", paste(rep(" --- |", 10), collapse = "")),
+  paste0("| Food share | ", paste(f(ach$food_by_decile, 2), collapse = " | "), " |"),
+  "",
+  "## Figures",
+  "",
+  "The `figures/` folder holds seven png files at 300 dpi.",
+  "Every one of them carries the warning that the data is synthetic.",
+  "",
+  "| File | What it shows |",
+  "| --- | --- |",
+  "| `fig1_earnings_distribution.png` | distribution of log monthly earnings, men and women |",
+  "| `fig2_lorenz_consumption.png` | Lorenz curve and Gini for per capita consumption |",
+  "| `fig3_engel_curve.png` | food share against per capita consumption |",
+  "| `fig4_population_pyramid.png` | population by five-year age group and sex |",
+  "| `fig5_map_households.png` | household locations by consumption quintile |",
+  "| `fig6_earnings_industry_educ.png` | earnings by industry and education |",
+  "| `fig7_consumption_composition.png` | budget shares by consumption decile |",
+  "",
+  "## Reproducing the data",
+  "",
+  "`generate_example_data.R` in this folder is the whole generator in one file.",
+  "It needs R with `dplyr`, `tidyr`, `ggplot2`, `haven` and `data.table`, and nothing else.",
+  "By default it writes into `example-data-out/EXAMPLE-COUNTRY` below the current working directory; set `out_dir` before running it to send the output somewhere else.",
+  "The seed is fixed at 20260806, so every value in the output is identical every time.",
+  "",
+  "## Warning",
+  "",
+  paste0("**This data is synthetic.**"),
+  paste0("The ", COUNTRY, " does not exist, the survey ", SURVEY_ID, " was never fielded, and no person, household, place or price in these files is real."),
+  "The numbers were produced by a random number generator following the rules described above.",
+  "They are suitable for teaching, testing and demonstration only.",
+  "They must never be cited, published or reported as statistics about any real country.",
+  ""
+)
+
+writeLines(readme_lines, file.path(out_dir, "README.md"), useBytes = TRUE)
+message("  wrote README.md")
+
+## --- self-contained copy of the generator ----------------------------------
+
+if (dir.exists(code_dir) && !is.na(script_path)) {
+  src <- readLines(script_path, warn = FALSE)
+  inlined <- unlist(lapply(src, function(ln) {
+    m <- regmatches(ln, regexpr('(?<=source\\(file\\.path\\(code_dir, ")[^"]+', ln, perl = TRUE))
+    if (length(m) == 1L) {
+      c(paste0("## ---- inlined from ", m, " ", strrep("-", max(0, 50 - nchar(m)))),
+        readLines(file.path(code_dir, m), warn = FALSE))
+    } else ln
+  }))
+  header <- c(
+    "## Self-contained copy of the Examplandia synthetic survey generator.",
+    "## Assembled automatically from 00_run.R, 01_generate.R and 02_figures.R.",
+    "## Run it with:  Rscript generate_example_data.R",
+    ""
+  )
+  writeLines(c(header, inlined), file.path(out_dir, "generate_example_data.R"), useBytes = TRUE)
+  message("  wrote generate_example_data.R")
+}
+
+## --- closing summary -------------------------------------------------------
+
+files <- list.files(out_dir, recursive = TRUE, full.names = TRUE)
+message("")
+message("Files written: ", length(files), " (",
+        f(sum(file.info(files)$size) / 1024^2, 1), " MB total)")
+message("Staging folder: ", normalizePath(out_dir, winslash = "\\"))
+message("Elapsed: ", f(as.numeric(difftime(Sys.time(), t_start, units = "secs")), 1), " seconds")

@@ -10,3 +10,6 @@ runs/
 ~$*.xls*
 .DS_Store
 Thumbs.db
+
+# Synthetic example dataset staged locally, never version-controlled.
+example-data-out/
