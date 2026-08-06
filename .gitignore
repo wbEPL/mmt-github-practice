@@ -1,0 +1,12 @@
+# Run folder package — produced data, never version-controlled (00_init.do §6).
+# The folders are recreated by 00_init.do on every run.
+runs/
+
+# Stata + editor cruft
+*.log
+*.smcl
+*.stswp
+*.stsem
+~$*.xls*
+.DS_Store
+Thumbs.db

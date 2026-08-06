@@ -1,0 +1,3 @@
+name,value,description
+growth_rate,0.05,Income growth applied to every household in 02_sim
+adult_equivalence,2,Divisor turning household income into per-adult-equivalent income
