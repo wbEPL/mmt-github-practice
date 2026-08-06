@@ -13,15 +13,21 @@
 
 *# The pipeline keeps parameters in a frame, so Stata 16 is the floor. Set here
 *# as well as in 00_master.do: a stage run on its own starts from this file.
-version 16
+version 19
 
 *# USER-SPECIFIC CORE PATHS ----------------------------------------------------
+*# ADD YOUR OWN BLOCK BELOW. Copy the existing one, put your Windows username in
+*# lower case in the `if', and point the two paths at YOUR clone of this repo and
+*# YOUR synced copy of the shared data archive. Nothing else in the pipeline is
+*# machine-specific, so this is the only edit a new user has to make.
+*# This file is shared by everyone, so it is also the first place a merge
+*# conflict shows up. Keep one block per person and leave the others alone.
 
 global suser = lower(c(username))
 
 if ("${suser}"=="wb532966") {
-	global gdProject = "C:/Users/${suser}/eb-local/mmlTemplate"
-	global gdArchive = "C:/Users/${suser}/OneDrive - WBG/MML-sharepoint/_data-repo"
+	global gdProject = "C:/Users/${suser}/eb-local/macro-micro/mmt-github-practice"
+	global gdArchive = "C:/Users/${suser}/OneDrive - WBG/MML/MML-sharepoint/_data-repo"
     *global gdRuns    = "C:/Users/${suser}/"  // OPTIONAL: if you want runs outside the repo, uncomment and set this.
 }
 
@@ -50,7 +56,17 @@ mml_check_dir gdArchive, globals ///
     msg("Set it in 'code/00_init.do' if this run reads raw data.")
 
 *# READ-ONLY raw data archive --------------------------------------------------
-global gdRaw    = "${gdArchive}/{COUNTRY}/{SURVEYSUBFOLDER}"
+*# The practice survey for this exercise: the synthetic Republic of Examplandia
+*# Household Budget Survey 2024 (EXC-HBS-2024). Four linked Stata files, keyed
+*# on hhid. Read-only — no stage may write here.
+global gdSurvey = "EXAMPLE-COUNTRY"
+global gdRaw    = "${gdArchive}/${gdSurvey}"
+
+*# The four raw files, named once so no stage has to spell them out.
+global fRawHH    = "${gdRaw}/exc_hbs2024_household.dta"
+global fRawInd   = "${gdRaw}/exc_hbs2024_individual.dta"
+global fRawCons  = "${gdRaw}/exc_hbs2024_consumption.dta"
+global fRawInc   = "${gdRaw}/exc_hbs2024_income.dta"
 
 *# INPUTS (parameters and small data files, git-versioned) ---------------------
 global gdInputs = "${gdProject}/inputs"

@@ -2,6 +2,11 @@
 # The folders are recreated by 00_init.do on every run.
 runs/
 
+# Agent working copies of this repo, and the synthetic-data generator's output.
+# Both are produced locally and neither belongs in the history.
+.claude/worktrees/
+example-data-out/
+
 # Stata + editor cruft
 *.log
 *.smcl

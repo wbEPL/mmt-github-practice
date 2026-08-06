@@ -23,12 +23,34 @@ if ("${init_success}" != "1") {
     exit 601
 }
 
-*# PRE-SIM (fan-out per prep; runs once per distinct $prep) -------------------
+*# PRE-SIM --------------------------------------------------------------------
 *# Clean presim and presim temp folders
 foreach dir in "${gdPresim}" "${gdPresimTemp}" {
     mml_clean "`dir'"
 }
-do "${gdCode}/01_presim.do"        // Example presimulaiton script
+
+*# ===========================================================================
+*# ***  THE PRE-SIM BLOCK — SHARED. ALL THREE OF YOU EDIT THIS.  ************
+*#
+*# Add ONE line for your own file, in file-name order:
+*#
+*#     do "${gdCode}/01a_presim_demographics.do"   // Person A
+*#     do "${gdCode}/01b_presim_income.do"         // Person B
+*#     do "${gdCode}/01c_presim_consumption.do"    // Person C
+*#
+*# The three files are independent — each reads the raw archive and writes its
+*# own product — so the order does not matter to the code. Keep it alphabetical
+*# anyway, so everyone's diff lands in a predictable place and the conflict is
+*# easy to read.
+*#
+*# When this block conflicts, KEEP ALL THREE LINES.
+*#
+*# ***  TODO — add your line below  *****************************************
+*# ===========================================================================
+
+*# ===========================================================================
+*# ***  END OF THE PRE-SIM BLOCK  *******************************************
+*# ===========================================================================
 
 
 *# SIMULATION -----------------------------------------------------------------
@@ -36,7 +58,7 @@ do "${gdCode}/01_presim.do"        // Example presimulaiton script
 foreach dir in "${gdSim}" "${gdSimTemp}" {
     mml_clean "`dir'"
 }
-do "${gdCode}/02_sim.do"           // Example simulation script
+do "${gdCode}/02_sim.do"           // Merge the three pre-sim tables
 
 
 
@@ -45,4 +67,6 @@ do "${gdCode}/02_sim.do"           // Example simulation script
 foreach dir in "${gdPostsim}" "${gdPostsimTemp}" "${gdOut}" {
     mml_clean "`dir'"
 }
-do "${gdCode}/03_postsim.do"       // Example post-simulation and output script
+do "${gdCode}/03_postsim.do"       // Indicators, two tables and seven figures
+
+di as text _n "===== run complete: outputs in ${gdOut} ====="

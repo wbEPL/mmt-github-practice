@@ -1,0 +1,116 @@
+---
+title: "Working together on one analysis"
+subtitle: "A git and GitHub exercise on the Republic of Examplandia Household Budget Survey 2024"
+format:
+  html:
+    toc: false
+---
+
+## What this is
+
+Three people split one household-survey analysis, work at the same time, then put the pieces back together.
+The analysis is easy.
+The merge is the exercise.
+
+Repository: <https://github.com/worldbank/mmt-github-practice>.
+Read its `README.md` alongside this page: it holds the full variable contract.
+
+## The data
+
+Republic of Examplandia Household Budget Survey 2024 (`EXC-HBS-2024`).
+It is **synthetic**: invented country, invented people, never to be quoted as a real statistic.
+Four linked Stata files, keyed on `hhid`, in the shared read-only archive folder `EXAMPLE-COUNTRY`.
+
+| File | Rows | One row is |
+| --- | --- | --- |
+| `exc_hbs2024_household.dta` | 10,000 | a household |
+| `exc_hbs2024_individual.dta` | 44,950 | a person |
+| `exc_hbs2024_consumption.dta` | 60,000 | a household and one good |
+| `exc_hbs2024_income.dta` | 19,685 | an employed person aged 15-64 |
+
+## The pipeline
+
+`code/00_master.do` is the only entry point.
+Pre-simulation (three files, one per person) turns raw data into household-level tables.
+`code/02_sim.do` merges those three tables.
+`code/03_postsim.do` is given, finished, and nobody edits it: two tables and seven figures, produced untouched if the variable names are right.
+
+## The three roles
+
+Each person owns one file, reads two raw files, writes one table with exactly 10,000 rows keyed on `hhid`.
+
+| Person | Topic | Their file | Reads | Writes |
+| --- | --- | --- | --- | --- |
+| A | Demography | `code/01a_presim_demographics.do` | household + individual | `hh_demographics.dta` |
+| B | Labour income | `code/01b_presim_income.do` | household + income | `hh_income.dta` |
+| C | Consumption | `code/01c_presim_consumption.do` | household + consumption | `hh_consumption.dta` |
+
+- A: members by sex; by age band 0-14, 15-24, 25-44, 45-64, 65+; working-age, dependants, dependency ratio; head characteristics.
+- A also carries the survey design variables (`region`, `urban`, `stratum`, `psu`, `hhweight`) through for the whole pipeline.
+- If `hhweight` does not come through A's file it never reaches any output.
+- B: monthly household labour income by industry (agriculture, manufacturing, services), by main and second job, by formal and informal, plus the total.
+- C: annual household spending on each of six goods, the three groups they nest in (food, non-food, housing), and the total.
+
+Exact variable names: see the repo README.
+
+## One trap each, all silent
+
+- **A**: in Stata a missing value is larger than every number, so `age >= 65` puts missing ages in the top band.
+  Write `(age >= 65) & !missing(age)`.
+- **B**: the earnings file holds only the 9,690 households where somebody works.
+  The other 310 are real households with zero labour income and must not be dropped.
+  Also `income_job2` is missing, not zero, for the 82% of earners with one job.
+- **C**: 45 consumption entries are exactly zero.
+  Zero is a real answer, not a missing value, and those rows must be kept.
+
+## The four shared files
+
+All three people edit all four, in the same place, on purpose — that is where the conflicts come from.
+
+| File | What each person adds |
+| --- | --- |
+| `code/00_master.do` | one `do` line, inside the marked pre-sim block |
+| `code/02_sim.do` | one merge block, inside the marked merge block |
+| `inputs/parameters.csv` | one row: A `n_deciles`, B `months_per_year`, C `poverty_line` |
+| `README.md` | one row in the "Outputs produced" table |
+
+When a conflict appears here, the answer is almost always **keep both sides**, in the documented order.
+It is almost never "take mine".
+
+## The git workflow
+
+1. Clone the repository, then create your own **branch** off `main`: `git switch -c yourname-demographics` (or `-income`, or `-consumption`).
+   A branch is your private copy of the project's history.
+2. Edit `code/00_init.do` once to add a block for your own Windows username, setting `gdProject` (your clone) and `gdArchive` (your synced copy of the archive).
+   This is the only machine-specific edit.
+3. Write your pre-simulation file.
+   Commit often: `git add ...` then `git commit -m "..."`.
+   Small commits merge more easily than one big one.
+4. Add your line to each of the four shared files.
+5. Run `code/00_master.do` and check it finishes.
+6. Push with `git push -u origin <your-branch>`, then open a **pull request** on GitHub.
+   A pull request is a request to merge your branch into `main`, which the others can read and comment on before it happens.
+7. Ask one of the other two to review it.
+   Reviewing is half the exercise.
+8. Once it is merged, the other two pull `main` and merge it into their own branch.
+   That is where the conflicts appear.
+   Resolve them, re-run `00_master.do`, push again.
+
+Do not merge your own pull request without a review.
+Never force-push a shared branch.
+
+## Checking your own work
+
+| Statistic | Should be |
+| --- | --- |
+| Households / people represented | 4,199,769 / 19,364,350 |
+| Urban share, sample then weighted | 44% then 34% |
+| Median annual consumption per capita, unweighted | 249,861 EXS |
+| Gini of consumption per capita, weighted | 0.414 |
+| Food share, poorest decile then richest | 0.50 then 0.28 |
+| Poverty headcount at 150,000 EXS, weighted | 32% |
+
+If the weighted and unweighted columns of the output table are identical, `hhweight` was lost somewhere.
+
+The worked answer is on the **`solutions`** branch.
+Look at it after you have tried, not before.
