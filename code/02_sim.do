@@ -81,11 +81,15 @@ if (`n_missing' > 0) {
 *# every row is the right expectation — if it is not, somebody's pre-simulation
 *# file dropped households and that is the bug, not the merge.
 *#
-*# ***  TODO — replace the two lines below with the three blocks  ************
+*# Person A's block is not a merge but an open, and it is two lines:
+*#
+*#     *# --- Person A: demographics is the BASE ---
+*#     qui use "${gdPresim}/hh_demographics.dta", clear
+*#     isid hhid
+*#
+*# ***  TODO — add your block below  *****************************************
 *# ===========================================================================
 
-qui use "${gdPresim}/hh_demographics.dta", clear
-isid hhid
 
 *# ===========================================================================
 *# ***  END OF THE MERGE BLOCK  **********************************************
