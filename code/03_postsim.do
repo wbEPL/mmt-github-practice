@@ -20,7 +20,7 @@
 *# nothing, and reports no error. That is what the wildcard on this line used to
 *# do, and it cost a debugging session.
 
-version 19
+version 18
 
 *# Initialization script. Do not change --------------------------------------
 if ("${init_success}" != "1") {

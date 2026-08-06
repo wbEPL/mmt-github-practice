@@ -25,7 +25,7 @@
 *# if they do not come through here they never reach the outputs at all.
 *# ----------------------------------------------------------------------------
 
-version 19
+version 18
 
 *# Initialization script. Do not change --------------------------------------
 if ("${init_success}" != "1") {

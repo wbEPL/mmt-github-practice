@@ -19,7 +19,7 @@
 *# multiplied by twelve twice.
 *# ----------------------------------------------------------------------------
 
-version 19
+version 18
 
 *# Initialization script. Do not change --------------------------------------
 if ("${init_success}" != "1") {

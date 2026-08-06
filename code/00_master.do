@@ -7,7 +7,7 @@
 *# SETUP ----------------------------------------------------------------------
 clear all
 macro drop _all
-version 19
+version 18
 
 if ("${init_success}" != "1") {
     foreach f in "code/00_init.do" "00_init.do" "../code/00_init.do" {
@@ -34,7 +34,7 @@ foreach dir in "${gdPresim}" "${gdPresimTemp}" {
 *#
 *# Add ONE line for your own file, in file-name order:
 *#
-*#     do "${gdCode}/01a_presim_demographics.do"   // Person A
+    do "${gdCode}/01a_presim_demographics.do"   // Person A
 *#     do "${gdCode}/01b_presim_income.do"         // Person B
 *#     do "${gdCode}/01c_presim_consumption.do"    // Person C
 *#

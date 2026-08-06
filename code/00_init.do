@@ -13,7 +13,7 @@
 
 *# The pipeline keeps parameters in a frame, so Stata 16 is the floor. Set here
 *# as well as in 00_master.do: a stage run on its own starts from this file.
-version 19
+version 18
 
 *# USER-SPECIFIC CORE PATHS ----------------------------------------------------
 *# ADD YOUR OWN BLOCK BELOW. Copy the existing one, put your Windows username in
@@ -25,9 +25,13 @@ version 19
 
 global suser = lower(c(username))
 
-if ("${suser}"=="wb532966") {
-	global gdProject = "C:/Users/${suser}/eb-local/macro-micro/mmt-github-practice"
-	global gdArchive = "C:/Users/${suser}/OneDrive - WBG/MML/MML-sharepoint/_data-repo"
+if ("${suser}"=="wb484182") {
+    global gdProject = "C:/Users/${suser}/Desktop/MML-Practice"
+
+    
+    
+    *global gdProject = "C:/Users/${suser}/eb-local/macro-micro/mmt-github-practice"
+	*global gdArchive = "C:/Users/${suser}/OneDrive - WBG/MML/MML-sharepoint/_data-repo"
     *global gdRuns    = "C:/Users/${suser}/"  // OPTIONAL: if you want runs outside the repo, uncomment and set this.
 }
 
