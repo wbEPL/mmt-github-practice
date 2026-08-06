@@ -7,7 +7,7 @@
 *#
 *# READS  : ${fRawHH}  exc_hbs2024_household.dta  (10,000 rows — the frame)
 *#          ${fRawInc} exc_hbs2024_income.dta     (19,685 rows, one per earner)
-*# WRITES : ${gdPresimTemp}/ ... .dta             (intermediate, disposable)
+*# WRITES : ${gdPresimTemp}/hh_income_sums.dta    (intermediate, disposable)
 *#          ${gdPresim}/hh_income.dta             (THE PRODUCT — the contract)
 *#
 *# THE CONTRACT — 10,000 rows, one per hhid, and these variables:
@@ -17,6 +17,14 @@
 *# All values are MONTHLY EXS, summed over every earner in the household.
 *# 02_sim.do turns them into annual figures; do not do it here, or the total is
 *# multiplied by twelve twice.
+*#
+*# TWO TRAPS IN THIS FILE, both of which give a wrong answer silently:
+*#   1. income_job2 is MISSING for the 82% of earners with only one job. Summing
+*#      it as-is drops those people's main job too, because Stata's `collapse
+*#      (sum)' is fine but `gen total = a + b' with a missing b gives missing.
+*#   2. The income file only holds households where SOMEBODY WORKS — 9,690 of
+*#      the 10,000. The other 310 have no earner and no row. They must come out
+*#      of this file with zero income, not with no row and not with missing.
 *# ----------------------------------------------------------------------------
 
 version 19
@@ -48,60 +56,80 @@ foreach f in "${fRawHH}" "${fRawInc}" {
     }
 }
 
-*# ===========================================================================
-*# ***  TODO — PERSON B  ******************************************************
-*# Everything between here and the contract check is yours to write.
-*#
-*# TWO TRAPS IN THIS FILE, both of which give a wrong answer silently. Deal with
-*# them first, before you write anything else.
-*#
-*#   TRAP 1. income_job2 is MISSING, not zero, for the 82% of earners who have
-*#   only one job. The honest reading of that missing is "earned nothing from a
-*#   second job". Make that explicit ONCE, at the top — `replace income_job2 = 0
-*#   if missing(income_job2)' — rather than leaving each later command to do
-*#   whatever it happens to do. `collapse (sum)' would treat it as zero and give
-*#   the right answer by luck; `gen total = a + b' gives MISSING for four
-*#   earners in five and no warning at all.
-*#
-*#   TRAP 2. The earnings file only holds households where SOMEBODY WORKS —
-*#   9,690 of the 10,000. The other 310 have no earner and no row. They are real
-*#   households with zero labour income, and they are not a random 310: they are
-*#   disproportionately the poorest. They must come out of this file with a row
-*#   and a zero, not with no row and not with a missing.
-*#
-*# A suggested route.
-*#
-*#  1. SUMS BY HOUSEHOLD. Open ${fRawInc}, deal with trap 1, then build one
-*#     column per split. Industry and formality describe the MAIN job, so the
-*#     whole person's earnings are attributed to it — that is a decision, so
-*#     write it down in a comment. `inc_agri = inc_person * (industry == 1)'
-*#     and the same shape for the others. Then `collapse (sum) ..., by(hhid)'
-*#     into ${gdPresimTemp}.
-*#
-*#  2. THE PRODUCT. Start from ${fRawHH}, keep hhid, and merge 1:1 with your
-*#     temp file. That is trap 2 solved: the household file is the frame, so
-*#     the 310 arrive as `_merge == 1' and you replace their income with zero.
-*#     `assert _merge != 2' as well — an earner with no household would mean
-*#     the key is broken.
-*#
-*#  3. ASSERT the two splits against the total. Use `reldif(a, b) < 1e-9' and
-*#     not `==': these are doubles built by summation, and exact equality on
-*#     floating point is a test that fails for no reason.
-*#
-*#  4. LABEL your variables. Say EXS and say monthly.
-*#
-*# The line below opens the frame so this file runs from the first day. Replace
-*# it with your own work.
-*# ===========================================================================
+*# --- intermediate: sums by household -> temp ---------------------------------
+qui use "${fRawInc}", clear
+isid hhid pid
 
+*# TRAP 1. "No second job" is recorded as missing, and the honest reading of
+*# that missing is zero earnings from a second job. Made explicit here, once,
+*# rather than left to whatever each later command happens to do with a missing.
+qui replace income_job2 = 0 if missing(income_job2)
+
+qui gen double inc_job1   = income_job1
+qui gen double inc_job2   = income_job2
+qui gen double inc_person = inc_job1 + inc_job2
+
+*# Industry and formality describe the MAIN job, so the whole person's earnings
+*# are attributed to it. That is a decision, not a fact — it is written down
+*# here so the reader of the outputs can see what was assumed.
+qui gen double inc_agri     = inc_person * (industry == 1)
+qui gen double inc_manu     = inc_person * (industry == 2)
+qui gen double inc_serv     = inc_person * (industry == 3)
+qui gen double inc_formal   = inc_person * (formal   == 1)
+qui gen double inc_informal = inc_person * (formal   == 0)
+
+qui gen byte   n_earners    = 1
+
+qui collapse (sum) n_earners inc_job1 inc_job2 ///
+                   inc_agri inc_manu inc_serv inc_formal inc_informal, by(hhid)
+qui save "${gdPresimTemp}/hh_income_sums.dta", replace
+
+*# --- product -> presim -------------------------------------------------------
+*# TRAP 2. Start from the household file, not from the earnings file: the
+*# household file is the FRAME and decides which households exist. The 310
+*# households with nobody in work are real households with zero labour income,
+*# and dropping them would quietly delete the poorest tail of the distribution.
 qui use "${fRawHH}", clear
 qui keep hhid
 
-*# ***  END OF TODO  *********************************************************
+qui merge 1:1 hhid using "${gdPresimTemp}/hh_income_sums.dta"
+tab _merge
+assert _merge != 2                         // an earner with no household would be a broken key
+qui count if _merge == 1
+di as text "  households with no earner: `r(N)' (income set to zero)"
+
+foreach v in n_earners inc_job1 inc_job2 ///
+             inc_agri inc_manu inc_serv inc_formal inc_informal {
+    qui replace `v' = 0 if _merge == 1
+}
+qui drop _merge
+
+qui gen double inc_total = inc_job1 + inc_job2
+
+*# --- internal consistency ----------------------------------------------------
+*# The two splits are of the SAME total, so both must add back up to it.
+*# `reldif' rather than `==': these are doubles built by summation, and exact
+*# equality on floating point is a test that fails for no reason.
+assert reldif(inc_total, inc_agri + inc_manu + inc_serv)   < 1e-9
+assert reldif(inc_total, inc_formal + inc_informal)        < 1e-9
+assert inc_total >= 0 & !missing(inc_total)
+assert (inc_total == 0) == (n_earners == 0)
+
+*# --- labels ------------------------------------------------------------------
+label var n_earners    "Earners in the household"
+label var inc_job1     "Monthly household income, main jobs (EXS)"
+label var inc_job2     "Monthly household income, second jobs (EXS)"
+label var inc_agri     "Monthly household income, agriculture (EXS)"
+label var inc_manu     "Monthly household income, manufacturing (EXS)"
+label var inc_serv     "Monthly household income, services (EXS)"
+label var inc_formal   "Monthly household income, formal jobs (EXS)"
+label var inc_informal "Monthly household income, informal jobs (EXS)"
+label var inc_total    "Monthly household labour income, total (EXS)"
+
+qui order hhid n_earners inc_total inc_job1 inc_job2 ///
+          inc_agri inc_manu inc_serv inc_formal inc_informal
 
 *# --- the contract check ------------------------------------------------------
-*# Until you have written the body above, this is where the run stops — and the
-*# list it prints is your to-do list.
 mml_check_vars hhid n_earners inc_total inc_job1 inc_job2 ///
     inc_agri inc_manu inc_serv inc_formal inc_informal, fail ///
     msg("This is Person B's contract. The full list is in README.md.")

@@ -40,11 +40,8 @@ Read it before you start: it is the answer key for "is my number right?".
    Set `gdProject` to your clone of this repository and `gdArchive` to your synced copy of the shared data archive.
    This is the only machine-specific edit in the whole repository.
 2. Run `code/00_master.do`.
-   It stops in `02_sim.do` and says it could not find any pre-simulation product.
-   That is the intended starting point, not a bug: the pre-sim block in `00_master.do` is empty, so nothing has been produced yet.
-3. Add your own `do` line to that block and run again.
-   Now your own pre-simulation file stops and prints the list of variables it could not find.
-   That list is your to-do list, and it shrinks as you work.
+   On this branch it runs all the way through and writes two tables and seven figures into `runs/<username>/outputs/`.
+   On `main` it stops early, because the work has not been done yet — that is the exercise.
 
 Stata 16 or newer is required, because the pipeline keeps parameters in a frame.
 
@@ -184,9 +181,9 @@ Add your row when your part works.
 
 | Person | File produced | Rows | Key variables |
 | --- | --- | --- | --- |
-| _TODO: Person A_ | | | |
-| _TODO: Person B_ | | | |
-| _TODO: Person C_ | | | |
+| A — Demography | `hh_demographics.dta` | 10,000 | `hhweight`, `n_members`, five age bands, `dep_ratio` |
+| B — Labour income | `hh_income.dta` | 10,000 | `inc_total`, by industry, by job, by formality |
+| C — Consumption | `hh_consumption.dta` | 10,000 | `c_total`, six goods, three groups |
 
 ## The git workflow
 

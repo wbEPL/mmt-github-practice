@@ -30,26 +30,16 @@ foreach dir in "${gdPresim}" "${gdPresimTemp}" {
 }
 
 *# ===========================================================================
-*# ***  THE PRE-SIM BLOCK — SHARED. ALL THREE OF YOU EDIT THIS.  ************
-*#
-*# Add ONE line for your own file, in file-name order:
-*#
-*#     do "${gdCode}/01a_presim_demographics.do"   // Person A
-*#     do "${gdCode}/01b_presim_income.do"         // Person B
-*#     do "${gdCode}/01c_presim_consumption.do"    // Person C
-*#
-*# The three files are independent — each reads the raw archive and writes its
-*# own product — so the order does not matter to the code. Keep it alphabetical
-*# anyway, so everyone's diff lands in a predictable place and the conflict is
-*# easy to read.
-*#
-*# When this block conflicts, KEEP ALL THREE LINES.
-*#
-*# ***  TODO — add your line below  *****************************************
+*# THE PRE-SIM BLOCK — SHARED. One line per person, in file-name order.
+*# The three files are independent: each reads the raw archive and writes its
+*# own product, so the order does not matter to the code. Keep it alphabetical
+*# anyway, so everyone's diff lands in a predictable place.
 *# ===========================================================================
-
+do "${gdCode}/01a_presim_demographics.do"   // Person A — household demography
+do "${gdCode}/01b_presim_income.do"         // Person B — household labour income
+do "${gdCode}/01c_presim_consumption.do"    // Person C — household consumption
 *# ===========================================================================
-*# ***  END OF THE PRE-SIM BLOCK  *******************************************
+*# END OF THE PRE-SIM BLOCK
 *# ===========================================================================
 
 

@@ -52,43 +52,31 @@ if (`n_missing' > 0) {
 }
 
 *# ===========================================================================
-*# ***  THE MERGE BLOCK — SHARED. ALL THREE OF YOU EDIT THIS.  ***************
-*#
-*# This is the block that conflicts. Three people add three things to the same
-*# twenty lines, so the second and third pull requests will not merge cleanly.
-*# When that happens, KEEP ALL THREE SIDES in the order below. It is almost
-*# never "take mine".
-*#
-*# ORDER MATTERS HERE, unlike the other three shared files:
-*#
-*#   Person A goes FIRST and OPENS the file with `use', because
-*#   hh_demographics.dta is the one carrying the survey design variables —
-*#   region, urban, stratum, psu and hhweight — for the whole pipeline.
-*#
-*#   Person B and Person C then `merge 1:1 hhid using ...' onto it.
-*#
-*# Each of the three blocks is four lines and looks like this:
-*#
-*#     *# --- Person B: income ---
-*#     qui merge 1:1 hhid using "${gdPresim}/hh_income.dta"
-*#     tab _merge
-*#     assert _merge == 3
-*#     qui drop _merge
-*#
-*# `tab _merge' before `assert' every time. The assert on its own tells you
-*# that something did not match; the tab tells you how many and which way.
-*# All three products have 10,000 rows keyed on hhid, so `_merge == 3' for
-*# every row is the right expectation — if it is not, somebody's pre-simulation
-*# file dropped households and that is the bug, not the merge.
-*#
-*# ***  TODO — replace the two lines below with the three blocks  ************
+*# THE MERGE BLOCK — SHARED. One block per person, in file-name order.
+*# Person A opens the file, B and C merge onto it. Keep all three, keep the
+*# order, and keep one tab/assert/drop per merge.
 *# ===========================================================================
 
+*# --- Person A: demographics is the BASE ------------------------------------
+*# It opens the file because it is the one that carries the survey design
+*# variables — region, urban, stratum, psu and hhweight — for the whole pipeline.
 qui use "${gdPresim}/hh_demographics.dta", clear
 isid hhid
 
+*# --- Person B: income -------------------------------------------------------
+qui merge 1:1 hhid using "${gdPresim}/hh_income.dta"
+tab _merge
+assert _merge == 3
+qui drop _merge
+
+*# --- Person C: consumption --------------------------------------------------
+qui merge 1:1 hhid using "${gdPresim}/hh_consumption.dta"
+tab _merge
+assert _merge == 3
+qui drop _merge
+
 *# ===========================================================================
-*# ***  END OF THE MERGE BLOCK  **********************************************
+*# END OF THE MERGE BLOCK
 *# ===========================================================================
 
 qui save "${gdSimTemp}/hh_merged.dta", replace
